@@ -1,6 +1,8 @@
 package openaicompat_test
 
 import (
+	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +16,48 @@ import (
 	"weave-os/router/internal/providers/openaicompat"
 	"weave-os/router/internal/router"
 )
+
+func TestProxy_GatewayMemoIgnoresProbeWithoutResponse(t *testing.T) {
+	const configured = "/gateway/chat/completions"
+	const alternate = "/gateway/v1/chat/completions"
+	probeErr := errors.New("synthetic probe canceled before headers")
+	probeCtx, cancelProbe := context.WithCancelCause(t.Context())
+	defer cancelProbe(nil)
+	probeReturned := make(chan struct{})
+	var mu sync.Mutex
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		call := len(paths)
+		mu.Unlock()
+		switch {
+		case r.URL.Path == configured && call == 4:
+			cancelProbe(probeErr)
+			<-probeReturned
+		case r.URL.Path == alternate && call != 3:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"id":"synthetic"}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	client := openaicompat.NewGatewayClient("synthetic", srv.URL+"/gateway")
+	call := func(ctx context.Context) error {
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/synthetic", nil)
+		prep := providers.PreparedRequest{Body: []byte(`{"model":"synthetic"}`), Endpoint: providers.EndpointChatCompletions}
+		return client.Proxy(ctx, router.Decision{Model: "synthetic"}, prep, httptest.NewRecorder(), req)
+	}
+	require.NoError(t, call(t.Context()))
+	err := call(probeCtx)
+	close(probeReturned)
+	require.ErrorIs(t, err, probeErr)
+	require.NoError(t, call(t.Context()))
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, []string{configured, alternate, alternate, configured, alternate}, paths)
+}
 
 func TestProxy_GatewayMemoTracksWorkingPathPerEndpoint(t *testing.T) {
 	for _, tc := range []struct {

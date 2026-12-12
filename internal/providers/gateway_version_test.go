@@ -58,7 +58,7 @@ func TestGatewayVersionMemoLearn(t *testing.T) {
 	const baseURL = "https://acct.snowflakecomputing.com/api/v2/cortex"
 	const suffix = "/chat/completions"
 	var memo providers.GatewayVersionMemo
-	memo.Learn(baseURL, suffix, baseURL+"/v1"+suffix)
+	memo.Learn(baseURL, suffix, baseURL+"/v1"+suffix, nil)
 
 	assert.Equal(t, []string{baseURL + "/v1" + suffix, baseURL + suffix}, memo.URLs(baseURL, suffix))
 	assert.Equal(t, []string{baseURL + "/responses", baseURL + "/v1/responses"}, memo.URLs(baseURL, "/responses"))
@@ -68,6 +68,6 @@ func TestGatewayVersionMemoLearn(t *testing.T) {
 		"https://other.example.com/gateway/v1/chat/completions",
 	}, memo.URLs("https://other.example.com/gateway", suffix))
 
-	memo.Learn(baseURL, suffix, baseURL+suffix)
+	memo.Learn(baseURL, suffix, baseURL+suffix, nil)
 	assert.Equal(t, []string{baseURL + suffix, baseURL + "/v1" + suffix}, memo.URLs(baseURL, suffix))
 }

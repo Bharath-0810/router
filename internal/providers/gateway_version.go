@@ -1,6 +1,8 @@
 package providers
 
 import (
+	"errors"
+	"net/http"
 	"strings"
 	"sync"
 )
@@ -25,7 +27,11 @@ func (m *GatewayVersionMemo) URLs(baseURL, suffix string) []string {
 	return []string{primary, alt}
 }
 
-func (m *GatewayVersionMemo) Learn(baseURL, suffix, workingURL string) {
+func (m *GatewayVersionMemo) Learn(baseURL, suffix, workingURL string, probeErr error) {
+	var response *UpstreamErrorResponse
+	if probeErr != nil && (!errors.As(probeErr, &response) || response.Status == http.StatusNotFound) {
+		return
+	}
 	route := gatewayVersionRoute{baseURL, suffix}
 	if workingURL == baseURL+suffix {
 		m.preferAlternate.Delete(route)
